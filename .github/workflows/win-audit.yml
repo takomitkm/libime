@@ -36,7 +36,8 @@ jobs:
         run: |
           set -e
           curl -sSL -o f5.tar.gz https://codeload.github.com/fcitx/fcitx5/tar.gz/refs/heads/master
-          tar -xzf f5.tar.gz
+          tar -xzf f5.tar.gz || true   # symlinked icons fail on non-admin Windows; build tree itself is fine
+          test -d fcitx5-master
           cd fcitx5-master
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off             -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off             -DENABLE_KEYBOARD=Off -DENABLE_DOC=Off -DCMAKE_INSTALL_PREFIX=/clang64             -DCMAKE_CXX_FLAGS=-fexperimental-library 2>&1 | tee ../f5-dep-cfg.log
           cmake --build build 2>&1 | tee ../f5-dep-build.log
@@ -110,7 +111,8 @@ jobs:
         run: |
           set -e
           curl -sSL -o f5.tar.gz https://codeload.github.com/fcitx/fcitx5/tar.gz/refs/heads/master
-          tar -xzf f5.tar.gz
+          tar -xzf f5.tar.gz || true   # symlinked icons fail on non-admin Windows; build tree itself is fine
+          test -d fcitx5-master
           cd fcitx5-master
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off             -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off             -DENABLE_KEYBOARD=Off -DENABLE_DOC=Off -DCMAKE_INSTALL_PREFIX=/ucrt64 2>&1 | tee ../f5-dep-cfg.log
           cmake --build build 2>&1 | tee ../f5-dep-build.log
