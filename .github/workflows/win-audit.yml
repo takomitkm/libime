@@ -10,6 +10,7 @@ permissions:
 
 jobs:
   clang64-ctest-perf:
+    # Replicates upstream check-windows (clang64) + engine perf timings.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,19 +31,20 @@ jobs:
             mingw-w64-clang-x86_64-pkgconf
             mingw-w64-clang-x86_64-gettext-tools
             mingw-w64-clang-x86_64-boost
+            mingw-w64-clang-x86_64-zlib
             git
+            python
       - name: Install Fcitx5Utils (libime dependency)
         shell: msys2 {0}
         run: |
-          set -e
           curl -sSL -o f5.tar.gz https://codeload.github.com/fcitx/fcitx5/tar.gz/refs/heads/master
-          tar -xzf f5.tar.gz || true   # symlinked icons fail on non-admin Windows; build tree itself is fine
+          tar -xzf f5.tar.gz || true
           test -d fcitx5-master
           cd fcitx5-master
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off             -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off             -DENABLE_KEYBOARD=Off -DENABLE_DOC=Off -DCMAKE_INSTALL_PREFIX=/clang64             -DCMAKE_CXX_FLAGS=-fexperimental-library 2>&1 | tee ../f5-dep-cfg.log
-          cmake --build build 2>&1 | tee ../f5-dep-build.log
-          cmake --install build
-      - name: Build (upstream check-windows style)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off -DENABLE_KEYBOARD=Off -DENABLE_DOC=Off -DCMAKE_INSTALL_PREFIX=/clang64 -DCMAKE_CXX_FLAGS=-fexperimental-library 2>&1 | tee ../f5-dep-cfg.log
+          cmake --build build -- -k 0 2>&1 | tee ../f5-dep-build.log || true
+          cmake --install build 2>&1 | tee ../f5-dep-install.log || true
+      - name: Build libime (upstream check-windows style)
         shell: msys2 {0}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | tee cfg.log
@@ -52,25 +54,16 @@ jobs:
         run: |
           cd build
           ctest --output-on-failure 2>&1 | tee ../ctest.log
-      - name: Engine perf bench (pinyin context)
+      - name: Engine perf bench
         shell: msys2 {0}
         run: |
           cd build
-          # time a pinyin dictionary load + context decode if data present
-          if [ -d ../data ] || ls bin/*.dll >/dev/null 2>&1; then
-            S=$(date +%s%N)
-            ./bin/testpinyincontext.exe > ctx.out 2>&1; RC=$?
-            E=$(date +%s%N)
-            echo "testpinyincontext rc=$RC ms=$(( (E-S)/1000000 ))" | tee ../ctxbench.log
-            S=$(date +%s%N)
-            ./bin/testdecoder.exe > dec.out 2>&1; RC=$?
-            E=$(date +%s%N)
-            echo "testdecoder rc=$RC ms=$(( (E-S)/1000000 ))" | tee -a ../ctxbench.log
-            S=$(date +%s%N)
-            ./bin/testpinyindictionary.exe > dict.out 2>&1; RC=$?
-            E=$(date +%s%N)
-            echo "testpinyindictionary rc=$RC ms=$(( (E-S)/1000000 ))" | tee -a ../ctxbench.log
-          fi
+          S=$(date +%s%N); ./bin/testpinyincontext.exe > ctx.out 2>&1; RC=$?; E=$(date +%s%N)
+          echo "testpinyincontext rc=$RC ms=$(( (E-S)/1000000 ))" | tee ../ctxbench.log
+          S=$(date +%s%N); ./bin/testdecoder.exe > dec.out 2>&1; RC=$?; E=$(date +%s%N)
+          echo "testdecoder rc=$RC ms=$(( (E-S)/1000000 ))" | tee -a ../ctxbench.log
+          S=$(date +%s%N); ./bin/testpinyindictionary.exe > dict.out 2>&1; RC=$?; E=$(date +%s%N)
+          echo "testpinyindictionary rc=$RC ms=$(( (E-S)/1000000 ))" | tee -a ../ctxbench.log
       - name: Upload logs
         uses: actions/upload-artifact@v4
         if: always()
@@ -84,7 +77,7 @@ jobs:
             f5-dep-*.log
 
   ucrt-gcc-datatrie-check:
-    # Verify the phase-2 finding: DATrie dllexport link fails on gcc, succeeds on clang.
+    # Reproduces the phase-2 finding: DATrie dllexport symbols fail on gcc, pass on clang.
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -105,25 +98,26 @@ jobs:
             mingw-w64-ucrt-x86_64-pkgconf
             mingw-w64-ucrt-x86_64-gettext
             mingw-w64-ucrt-x86_64-boost
+            mingw-w64-ucrt-x86_64-zlib
             git
+            python
       - name: Install Fcitx5Utils (libime dependency, ucrt64)
         shell: msys2 {0}
         run: |
-          set -e
           curl -sSL -o f5.tar.gz https://codeload.github.com/fcitx/fcitx5/tar.gz/refs/heads/master
-          tar -xzf f5.tar.gz || true   # symlinked icons fail on non-admin Windows; build tree itself is fine
+          tar -xzf f5.tar.gz || true
           test -d fcitx5-master
           cd fcitx5-master
-          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release             -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off             -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off             -DENABLE_KEYBOARD=Off -DENABLE_DOC=Off -DCMAKE_INSTALL_PREFIX=/ucrt64 2>&1 | tee ../f5-dep-cfg.log
-          cmake --build build 2>&1 | tee ../f5-dep-build.log
-          cmake --install build
-      - name: Build with gcc (expect IMETable link issue documented in phase 2)
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DENABLE_DBUS=Off -DENABLE_X11=Off -DENABLE_WAYLAND=Off -DENABLE_ENCHANT=Off -DENABLE_SERVER=Off -DENABLE_XDGAUTOSTART=Off -DENABLE_LIBUUID=Off -DENABLE_KEYBOARD=Off -DENABLE_DOC=Off -DCMAKE_INSTALL_PREFIX=/ucrt64 2>&1 | tee ../f5-dep-cfg.log
+          cmake --build build -- -k 0 2>&1 | tee ../f5-dep-build.log || true
+          cmake --install build 2>&1 | tee ../f5-dep-install.log || true
+      - name: Build with gcc (expect IMETable DATrie link issue)
         shell: msys2 {0}
         run: |
           cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | tee cfg.log
           cmake --build build -- -k 0 2>&1 | tee build.log
           grep -c "undefined reference to.*DATrie" build.log > datarie-count.txt || echo 0 > datarie-count.txt
-          ls build/bin/*.dll >> build.log
+          ls build/bin/*.dll >> build.log || true
       - name: Upload
         uses: actions/upload-artifact@v4
         if: always()
