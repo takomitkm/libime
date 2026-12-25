@@ -1,0 +1,112 @@
+name: win-audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [win-audit]
+
+permissions:
+  contents: read
+
+jobs:
+  clang64-ctest-perf:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Setup MSYS2 clang64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: true
+          install: >-
+            mingw-w64-clang-x86_64-extra-cmake-modules
+            mingw-w64-clang-x86_64-dlfcn
+            mingw-w64-clang-x86_64-libuv
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-pkgconf
+            mingw-w64-clang-x86_64-gettext-tools
+            mingw-w64-clang-x86_64-boost
+            git
+      - name: Build (upstream check-windows style)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | tee cfg.log
+          cmake --build build 2>&1 | tee build.log
+      - name: Test + timing
+        shell: msys2 {0}
+        run: |
+          cd build
+          ctest --output-on-failure 2>&1 | tee ../ctest.log
+      - name: Engine perf bench (pinyin context)
+        shell: msys2 {0}
+        run: |
+          cd build
+          # time a pinyin dictionary load + context decode if data present
+          if [ -d ../data ] || ls bin/*.dll >/dev/null 2>&1; then
+            S=$(date +%s%N)
+            ./bin/testpinyincontext.exe > ctx.out 2>&1; RC=$?
+            E=$(date +%s%N)
+            echo "testpinyincontext rc=$RC ms=$(( (E-S)/1000000 ))" | tee ../ctxbench.log
+            S=$(date +%s%N)
+            ./bin/testdecoder.exe > dec.out 2>&1; RC=$?
+            E=$(date +%s%N)
+            echo "testdecoder rc=$RC ms=$(( (E-S)/1000000 ))" | tee -a ../ctxbench.log
+            S=$(date +%s%N)
+            ./bin/testpinyindictionary.exe > dict.out 2>&1; RC=$?
+            E=$(date +%s%N)
+            echo "testpinyindictionary rc=$RC ms=$(( (E-S)/1000000 ))" | tee -a ../ctxbench.log
+          fi
+      - name: Upload logs
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: libime-clang64
+          path: |
+            cfg.log
+            build.log
+            ctest.log
+            ctxbench.log
+
+  ucrt-gcc-datatrie-check:
+    # Verify the phase-2 finding: DATrie dllexport link fails on gcc, succeeds on clang.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Setup MSYS2 ucrt64
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-extra-cmake-modules
+            mingw-w64-ucrt-x86_64-dlfcn
+            mingw-w64-ucrt-x86_64-libuv
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-gettext
+            mingw-w64-ucrt-x86_64-boost
+            git
+      - name: Build with gcc (expect IMETable link issue documented in phase 2)
+        shell: msys2 {0}
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release 2>&1 | tee cfg.log
+          cmake --build build -- -k 0 2>&1 | tee build.log
+          grep -c "undefined reference to.*DATrie" build.log > datarie-count.txt || echo 0 > datarie-count.txt
+          ls build/bin/*.dll >> build.log
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: libime-ucrt-gcc
+          path: |
+            cfg.log
+            build.log
+            datarie-count.txt
